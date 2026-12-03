@@ -97,8 +97,15 @@ var GT = "https://api.geckoterminal.com/api/v2";
 
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
-async function fetchJSON(url) {
-  var r = await fetch(url);
+// Fetch with a hard timeout, so a hung proxy or API can never stall the page.
+function fetchWithTimeout(url, ms) {
+  var controller = new AbortController();
+  var timer = setTimeout(function () { controller.abort(); }, ms);
+  return fetch(url, { signal: controller.signal }).finally(function () { clearTimeout(timer); });
+}
+
+async function fetchJSONTimeout(url, ms) {
+  var r = await fetchWithTimeout(url, ms);
   if (!r.ok) throw new Error("HTTP " + r.status + " for " + url);
   return r.json();
 }
@@ -106,12 +113,12 @@ async function fetchJSON(url) {
 // CoinGecko: per-issuer tokenized-stock prices and 24h change (one call).
 async function fetchCategory() {
   var url = CG + "/coins/markets?vs_currency=usd&category=tokenized-stock&per_page=250&price_change_percentage=24h";
-  return fetchJSON(url);
+  return fetchJSONTimeout(url, 15000);
 }
 
 // GeckoTerminal: the xStocks token price on Solana, one call per token.
 async function fetchSolanaPrice(address) {
-  var d = await fetchJSON(GT + "/networks/solana/tokens/" + address);
+  var d = await fetchJSONTimeout(GT + "/networks/solana/tokens/" + address, 15000);
   var a = d && d.data && d.data.attributes;
   if (!a || a.price_usd == null) return null;
   return parseFloat(a.price_usd);
@@ -119,26 +126,30 @@ async function fetchSolanaPrice(address) {
 
 // CoinGecko: token price history, last 24h (for the premium line).
 async function fetchTokenHistory(xstockId) {
-  var d = await fetchJSON(CG + "/coins/" + xstockId + "/market_chart?vs_currency=usd&days=1");
+  var d = await fetchJSONTimeout(CG + "/coins/" + xstockId + "/market_chart?vs_currency=usd&days=1", 15000);
   return (d.prices || []).map(function (p) { return { t: p[0], price: p[1] }; });
 }
 
-// Yahoo Finance chart, through a CORS proxy, with retries.
-// Yahoo does not allow browser CORS, so the proxy is required.
+// Yahoo Finance chart, through the allorigins CORS proxy, with retries.
+// Yahoo does not allow browser CORS, so the proxy is required. The proxy is
+// intermittent (it sometimes answers 522), so each attempt has a short
+// timeout and we retry: when the proxy is up, an attempt usually succeeds
+// in about a second. If every attempt fails, the page keeps showing the
+// snapshot share prices it already rendered.
 async function fetchYahoo(ticker) {
   var yahooUrl = "https://query1.finance.yahoo.com/v8/finance/chart/" + ticker + "?range=1d&interval=1d";
   var proxyUrl = "https://api.allorigins.win/get?url=" + encodeURIComponent(yahooUrl);
   var lastErr = null;
   for (var attempt = 0; attempt < 4; attempt++) {
     try {
-      var d = await fetchJSON(proxyUrl);
+      var d = await fetchJSONTimeout(proxyUrl, 6000);
       var inner = JSON.parse(d.contents);
-      var meta = inner.chart.result[0].meta;
+      var meta = inner && inner.chart && inner.chart.result && inner.chart.result[0] && inner.chart.result[0].meta;
       if (meta && meta.regularMarketPrice != null) return meta;
       throw new Error("No price in Yahoo response for " + ticker);
     } catch (e) {
       lastErr = e;
-      await sleep(900 * (attempt + 1));
+      await sleep(500);
     }
   }
   throw lastErr || new Error("Yahoo fetch failed for " + ticker);
@@ -146,7 +157,7 @@ async function fetchYahoo(ticker) {
 
 // Fallback data file, refreshed every 30 minutes by the repo's GitHub Action.
 async function fetchFallback() {
-  return fetchJSON(FALLBACK_URL);
+  return fetchJSONTimeout(FALLBACK_URL, 10000);
 }
 
 function issuerOf(token) {
@@ -239,108 +250,83 @@ function marketOpenFromClock(nowMs) {
   return mins >= 570 && mins < 960;
 }
 
-async function load() {
-  var btn = document.getElementById("refreshBtn");
+function fmtSnapshotTime(iso) {
+  if (!iso) return "";
+  var d = new Date(iso);
+  if (isNaN(d.getTime())) return iso;
+  return d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+}
+
+// --- State: the best data we have for each stock. Rendered immediately
+// from the snapshot, then upgraded in place as live sources respond, so
+// the page never sits empty waiting on the slowest source. ---
+var state = {
+  snapshotAt: null,
+  marketOpen: null,
+  stocks: {},    // ticker -> {tokenSolana, token, tokenChg24, share, sharePrevClose, shareLive, tokenLive, meta}
+  issuers: {},   // ticker -> [{issuer, solana, price, chg24}]
+  histories: {}, // ticker -> [{t, price}]
+  errors: [],
+  yahooFailed: 0,
+  yahooTotal: STOCKS.length
+};
+
+function ensureStock(ticker) {
+  if (!state.stocks[ticker]) {
+    state.stocks[ticker] = { tokenSolana: null, token: null, tokenChg24: null, share: null, sharePrevClose: null, shareLive: false, tokenLive: false, meta: null };
+  }
+  return state.stocks[ticker];
+}
+
+function render() {
   var errBox = document.getElementById("errorBox");
   var statusEl = document.getElementById("marketStatus");
   var stocksEl = document.getElementById("stocks");
   var updatedEl = document.getElementById("updatedAt");
-  btn.disabled = true;
-  errBox.style.display = "none";
-  errBox.textContent = "";
-  stocksEl.innerHTML = '<div class="loading">Loading live prices...</div>';
-  var errors = [];
   var nowMs = Date.now();
 
-  // Reliable sources first: CoinGecko category, GeckoTerminal Solana prices,
-  // and token history. These are direct browser calls.
-  var catP = fetchCategory().catch(function (e) { errors.push("CoinGecko: " + e.message); return null; });
-  var solP = Promise.all(STOCKS.map(function (s) {
-    return fetchSolanaPrice(s.solana).catch(function () { return null; });
-  }));
-  var histP = Promise.all(STOCKS.map(function (s) {
-    return fetchTokenHistory(s.xstockId).catch(function () { return []; });
-  }));
-  // Share prices via the CORS proxy, with retries. Fall back to data.json.
-  var yahooP = Promise.all(STOCKS.map(function (s) {
-    return fetchYahoo(s.ticker).catch(function (e) { errors.push("Yahoo " + s.ticker + ": " + e.message); return null; });
-  }));
-
-  var results = await Promise.all([catP, solP, histP, yahooP]);
-  var category = results[0];
-  var solPrices = results[1];
-  var histories = results[2];
-  var yahooMetas = results[3];
-
-  // Fallback for any missing share price.
-  var missing = [];
-  yahooMetas.forEach(function (m, i) { if (!m) missing.push(STOCKS[i].ticker); });
-  var fallback = null;
-  if (missing.length > 0) {
-    try {
-      fallback = await fetchFallback();
-    } catch (e) {
-      errors.push("Fallback data: " + e.message);
-    }
-  }
-  if (fallback && fallback.stocks) {
-    yahooMetas = yahooMetas.map(function (m, i) {
-      if (m) return m;
-      var fb = fallback.stocks[STOCKS[i].ticker];
-      if (!fb || fb.share == null) return null;
-      return {
-        regularMarketPrice: fb.share,
-        chartPreviousClose: fb.sharePrevClose != null ? fb.sharePrevClose : fb.share,
-        currentTradingPeriod: { regular: { start: 0, end: 0 } },
-        _fromFallback: true
-      };
-    });
-  }
-
-  // Cross-issuer prices from the CoinGecko category list.
-  var byTicker = {};
-  STOCKS.forEach(function (s) { byTicker[s.ticker] = []; });
-  if (category) {
-    category.forEach(function (tok) {
-      var t = underlyingOf(tok);
-      if (!t || !byTicker[t] || tok.current_price == null) return;
-      var iss = issuerOf(tok);
-      byTicker[t].push({ issuer: iss.name, solana: iss.solana, price: tok.current_price, chg24: tok.price_change_percentage_24h_in_currency });
-    });
-  }
-
-  // Market status: prefer Yahoo meta, else the clock.
-  var open = null;
-  for (var i = 0; i < yahooMetas.length; i++) {
-    if (yahooMetas[i] && !yahooMetas[i]._fromFallback) {
-      open = marketOpenFromMeta(yahooMetas[i], nowMs);
-      if (open !== null) break;
-    }
-  }
+  // Market status: prefer a live Yahoo meta, else the snapshot flag, else the clock.
+  var open = state.marketOpen;
   if (open === null) open = marketOpenFromClock(nowMs);
   statusEl.innerHTML = open
     ? "<b>US stock market is OPEN.</b> Premiums below are live."
     : "<b>US stock market is closed.</b> Premiums below are measured against the last close.";
 
+  // Data source line: live, or the last refresh with its time.
+  var liveShares = 0;
+  STOCKS.forEach(function (s) {
+    var st = state.stocks[s.ticker];
+    if (st && st.shareLive) liveShares++;
+  });
+  var snapLabel = state.snapshotAt ? fmtSnapshotTime(state.snapshotAt) : "";
+  if (liveShares === STOCKS.length) {
+    updatedEl.textContent = "Live prices, updated " + new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) + ".";
+  } else if (state.snapshotAt) {
+    updatedEl.textContent = "Showing the last refresh (" + snapLabel + "). Live prices updating.";
+  } else {
+    updatedEl.textContent = "Loading live prices.";
+  }
+
   // Render each stock.
   var html = "";
   var anyPremium = false;
-  STOCKS.forEach(function (s, i) {
-    var sol = solPrices[i];
-    var meta = yahooMetas[i];
-    var hist = histories[i] || [];
-    var issuers = (byTicker[s.ticker] || []).slice().sort(function (a, b) { return a.price - b.price; });
-    // Featured token price: Solana pool price first, else the xStocks token
-    // price from CoinGecko, else the aggregated RWA price is not available
-    // here so we show n/a.
+  var anyData = false;
+  STOCKS.forEach(function (s) {
+    var st = state.stocks[s.ticker] || {};
+    var sol = st.tokenSolana;
+    var meta = st.meta;
+    var hist = state.histories[s.ticker] || [];
+    var issuers = (state.issuers[s.ticker] || []).slice().sort(function (a, b) { return a.price - b.price; });
     var tokenPrice = sol;
-    var tokenChg24 = null;
-    var xstock = issuers.find(function (x) { return x.issuer === "xStocks"; });
-    if (xstock) tokenChg24 = xstock.chg24;
+    var tokenChg24 = st.tokenChg24;
+    var xstock = null;
+    for (var j = 0; j < issuers.length; j++) { if (issuers[j].issuer === "xStocks") { xstock = issuers[j]; break; } }
     if (tokenPrice == null && xstock) tokenPrice = xstock.price;
-    var share = meta ? meta.regularMarketPrice : null;
+    if (tokenChg24 == null && xstock) tokenChg24 = xstock.chg24;
+    var share = st.share;
     var premium = (tokenPrice != null && share) ? (tokenPrice / share - 1) * 100 : null;
     if (premium != null) anyPremium = true;
+    if (tokenPrice != null || share != null) anyData = true;
     var premClass = premium == null ? "flat" : (premium > 0.05 ? "up" : (premium < -0.05 ? "down" : "flat"));
     var premWord = premium == null ? "Premium unavailable right now."
       : (premium > 0.05 ? fmtPct(premium) + " above the real share."
@@ -348,11 +334,11 @@ async function load() {
       : "About even with the real share."));
     // Premium history line from token history + estimated share price.
     var spark = "";
-    if (hist.length > 10 && tokenPrice != null && share != null && meta) {
+    if (hist.length > 10 && tokenPrice != null && share != null) {
       var pts = [];
       var step = Math.max(1, Math.floor(hist.length / 28));
       for (var k = 0; k < hist.length; k += step) {
-        var sp = meta._fromFallback ? share : shareAt(meta, hist[k].t);
+        var sp = meta ? shareAt(meta, hist[k].t) : share;
         if (sp) pts.push([hist[k].t, (hist[k].price / sp - 1) * 100]);
       }
       if (pts.length > 2) {
@@ -369,30 +355,142 @@ async function load() {
       });
       issuerHtml = '<div class="issuer">Same stock, other token versions: ' + parts.join(" &nbsp;|&nbsp; ") + "</div>";
     }
-    var shareNote = meta && meta._fromFallback ? "from the last refresh" : (open ? "live" : "last close");
+    var shareNote = st.shareLive ? (open ? "live" : "last close") : "from the last refresh";
+    var tokenNote = st.tokenLive ? "xStocks on Solana" : "xStocks on Solana, last refresh";
     html += '<div class="card">' +
       "<h2>" + esc(s.name) + ' <span>' + esc(s.ticker) + "</span></h2>" +
       '<div class="premium ' + premClass + '">' + (premium == null ? "n/a" : fmtPct(premium)) + "</div>" +
       '<div class="premium-word">' + esc(premWord) + "</div>" +
       '<div class="row">' +
-        '<div class="stat"><div class="label">Solana token price</div><div class="value">' + fmtMoney(tokenPrice) + '</div><div class="note">xStocks on Solana</div></div>' +
+        '<div class="stat"><div class="label">Solana token price</div><div class="value">' + fmtMoney(tokenPrice) + '</div><div class="note">' + esc(tokenNote) + "</div></div>" +
         '<div class="stat"><div class="label">Real share price</div><div class="value">' + fmtMoney(share) + '</div><div class="note">' + esc(shareNote) + "</div></div>" +
         '<div class="stat"><div class="label">Token, 24h change</div><div class="value">' + fmtPct(tokenChg24) + "</div></div>" +
       "</div>" +
       spark + issuerHtml +
       "</div>";
   });
-  stocksEl.innerHTML = html || '<div class="loading">No data loaded. Try Refresh.</div>';
 
-  if (!anyPremium) {
+  if (!anyData) {
+    stocksEl.innerHTML = '<div class="loading">Loading live prices...</div>';
+  } else {
+    stocksEl.innerHTML = html;
+  }
+
+  // Notice box: only when something is actually missing.
+  errBox.style.display = "none";
+  errBox.textContent = "";
+  if (!anyData) {
+    errBox.textContent = "Prices did not load. The data sources may be slow right now. Try Refresh.";
+    errBox.style.display = "block";
+  } else if (!anyPremium) {
     errBox.textContent = "Live share prices did not load, so premiums are unavailable right now. Token prices above are live from CoinGecko. Try Refresh, or check back shortly.";
     errBox.style.display = "block";
-  } else if (errors.length > 0) {
-    errBox.textContent = "Some data sources were slow: " + errors.slice(0, 3).join("; ") + ". The numbers shown are the best available.";
+  } else if (state.yahooFailed > 0) {
+    errBox.textContent = "Live share prices are unavailable right now for " + state.yahooFailed + " of " + state.yahooTotal + " stocks, showing the last refresh" + (snapLabel ? " (" + snapLabel + ")" : "") + ". Token prices are live.";
     errBox.style.display = "block";
   }
-  updatedEl.textContent = "Updated " + new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) + ".";
-  btn.disabled = false;
+}
+
+async function load() {
+  var btn = document.getElementById("refreshBtn");
+  btn.disabled = true;
+  state.errors = [];
+  state.yahooFailed = 0;
+  state.yahooTotal = STOCKS.length;
+
+  // Phase 1: snapshot first. It is fast and reliable, so prices are on
+  // screen immediately instead of waiting on the slow proxy.
+  try {
+    var snap = await fetchFallback();
+    if (snap && snap.stocks) {
+      state.snapshotAt = snap.generated_at || null;
+      if (snap.market_open != null) state.marketOpen = snap.market_open;
+      STOCKS.forEach(function (s) {
+        var fb = snap.stocks[s.ticker];
+        if (!fb) return;
+        var st = ensureStock(s.ticker);
+        if (fb.tokenSolana != null) st.tokenSolana = fb.tokenSolana;
+        if (fb.token != null) st.token = fb.token;
+        if (fb.tokenChg24 != null) st.tokenChg24 = fb.tokenChg24;
+        if (fb.share != null) st.share = fb.share;
+        if (fb.sharePrevClose != null) st.sharePrevClose = fb.sharePrevClose;
+        st.shareLive = false;
+        st.tokenLive = false;
+        st.meta = null;
+      });
+      render();
+    }
+  } catch (e) {
+    state.errors.push("Snapshot: " + e.message);
+  }
+
+  // Phase 2: live sources in parallel. Each one upgrades the cards in
+  // place as it responds, so the page never waits on the slowest source.
+  var catP = fetchCategory().then(function (category) {
+    var byTicker = {};
+    STOCKS.forEach(function (s) { byTicker[s.ticker] = []; });
+    category.forEach(function (tok) {
+      var t = underlyingOf(tok);
+      if (!t || !byTicker[t] || tok.current_price == null) return;
+      var iss = issuerOf(tok);
+      byTicker[t].push({ issuer: iss.name, solana: iss.solana, price: tok.current_price, chg24: tok.price_change_percentage_24h_in_currency });
+    });
+    STOCKS.forEach(function (s) {
+      var list = byTicker[s.ticker] || [];
+      state.issuers[s.ticker] = list;
+      var xs = null;
+      for (var j = 0; j < list.length; j++) { if (list[j].issuer === "xStocks") { xs = list[j]; break; } }
+      if (xs) {
+        var st = ensureStock(s.ticker);
+        if (st.token == null) st.token = xs.price;
+        if (st.tokenChg24 == null) st.tokenChg24 = xs.chg24;
+      }
+    });
+    render();
+  }).catch(function (e) { state.errors.push("CoinGecko: " + e.message); render(); });
+
+  var solP = Promise.all(STOCKS.map(function (s) {
+    return fetchSolanaPrice(s.solana).catch(function () { return null; });
+  })).then(function (prices) {
+    prices.forEach(function (p, i) {
+      if (p == null) return;
+      var st = ensureStock(STOCKS[i].ticker);
+      st.tokenSolana = p;
+      st.tokenLive = true;
+    });
+    render();
+  });
+
+  var histP = Promise.all(STOCKS.map(function (s) {
+    return fetchTokenHistory(s.xstockId).catch(function () { return []; });
+  })).then(function (hists) {
+    hists.forEach(function (h, i) { state.histories[STOCKS[i].ticker] = h || []; });
+    render();
+  });
+
+  var yahooP = Promise.all(STOCKS.map(function (s) {
+    return fetchYahoo(s.ticker).catch(function (e) { state.errors.push("Yahoo " + s.ticker + ": " + e.message); return null; });
+  })).then(function (metas) {
+    var failed = 0;
+    metas.forEach(function (m, i) {
+      if (!m) { failed++; return; }
+      var st = ensureStock(STOCKS[i].ticker);
+      st.share = m.regularMarketPrice;
+      st.sharePrevClose = m.chartPreviousClose != null ? m.chartPreviousClose : st.sharePrevClose;
+      st.shareLive = true;
+      st.meta = m;
+      var o = marketOpenFromMeta(m, Date.now());
+      if (o !== null) state.marketOpen = o;
+    });
+    state.yahooFailed = failed;
+    render();
+  });
+
+  // Re-enable Refresh once the fast sources settle; Yahoo keeps working
+  // in the background and upgrades the cards when it responds.
+  Promise.allSettled([catP, solP, histP]).then(function () {
+    document.getElementById("refreshBtn").disabled = false;
+  });
 }
 
 document.getElementById("refreshBtn").addEventListener("click", load);
