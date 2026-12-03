@@ -2,7 +2,7 @@
 
 A tokenized-stock premium tracker, built for the **Long Tail hackathon** (CoinGecko API on Solana, Superteam Earn). Trading track. New work built from **Dec 1, 2026**.
 
-**Live demo:** (public link added once published)
+**Live demo:** https://muse.ai/s/premium-tracker-fxj6xp0xkaxqxsxqxz/HUfMObWdWjQQt-vJAiULxASejUnmuC7Lr5ScKzYIXv0
 
 ## What it is
 
