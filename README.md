@@ -56,7 +56,7 @@ No build step, no dependencies, no keys.
 2. Open `index.html` in a browser, or serve it: `python3 -m http.server` and open `http://localhost:8000`.
 3. To regenerate the fallback snapshot: `python3 fetch_data.py` (writes `data.json`).
 
-The GitHub Action in `.github/workflows/refresh-data.yml` runs `fetch_data.py` every 30 minutes and commits `data.json` when it changes.
+To refresh the snapshot on a schedule, add the workflow in `.github/workflows/refresh-data.yml` (kept in the project folder) through the GitHub web UI, which runs `fetch_data.py` every 30 minutes and commits `data.json` when it changes. It is not pushed with the repo because the push token does not have the workflow scope.
 
 ## Why this is my own thing
 
