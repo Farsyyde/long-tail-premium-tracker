@@ -1,0 +1,27 @@
+name: Refresh premium data
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fetch snapshot
+        run: python3 fetch_data.py
+      - name: Commit data.json if changed
+        run: |
+          git config user.name "premium-tracker-bot"
+          git config user.email "premium-tracker-bot@users.noreply.github.com"
+          git add data.json
+          git diff --cached --quiet || git commit -m "Refresh premium data"
+          git push

@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Premium Tracker: Tokenized Stocks vs the Real Share</title>
+<style>
+  :root {
+    --ink: #1f2937;
+    --muted: #6b7280;
+    --bg: #f7f5ef;
+    --card: #fffdf7;
+    --green: #2e7d4f;
+    --green-bg: #e8f5ec;
+    --red: #b42318;
+    --red-bg: #fef3f2;
+    --border: #e5e0d5;
+    --accent: #2e7d4f;
+  }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); margin: 0; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 30px; margin: 0 0 6px; }
+  .sub { color: var(--muted); font-size: 16px; margin: 0 0 14px; line-height: 1.5; }
+  .badges { margin: 0 0 16px; }
+  .badge { display: inline-block; background: var(--green-bg); color: var(--green); border: 1px solid #bfe3c8; padding: 4px 10px; border-radius: 999px; font-size: 13px; margin: 0 8px 6px 0; }
+  .status { background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin: 0 0 16px; font-size: 15px; }
+  .status b { font-weight: 700; }
+  .err { background: var(--red-bg); border: 1px solid #fecdca; color: #7a271a; border-radius: 12px; padding: 12px 16px; margin: 0 0 16px; font-size: 14px; }
+  .loading { color: var(--muted); font-size: 15px; padding: 24px 0; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 20px; margin: 0 0 16px; }
+  .card h2 { font-size: 20px; margin: 0 0 2px; }
+  .card h2 span { color: var(--muted); font-weight: 400; font-size: 15px; }
+  .premium { font-size: 44px; font-weight: 800; line-height: 1.1; margin: 8px 0 0; }
+  .premium.up { color: var(--red); }
+  .premium.down { color: var(--green); }
+  .premium.flat { color: var(--ink); }
+  .premium-word { font-size: 16px; margin: 2px 0 0; }
+  .row { display: flex; gap: 20px; flex-wrap: wrap; margin-top: 14px; }
+  .stat { min-width: 130px; }
+  .stat .label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .stat .value { font-size: 18px; font-weight: 700; margin-top: 2px; }
+  .stat .note { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .spark { margin-top: 14px; }
+  .spark .label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; }
+  .issuer { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; font-size: 14px; color: var(--muted); line-height: 1.7; }
+  .issuer b { color: var(--ink); }
+  .cheapest { background: var(--green-bg); color: var(--green); border-radius: 6px; padding: 1px 7px; font-weight: 700; font-size: 13px; }
+  .sol-tag { background: #ede9fe; color: #5b21b6; border-radius: 6px; padding: 1px 7px; font-weight: 700; font-size: 13px; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .btnrow { margin-top: 20px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  button { background: var(--green); color: #fff; border: 0; border-radius: 999px; padding: 10px 20px; font-size: 15px; cursor: pointer; }
+  button:disabled { opacity: .55; cursor: default; }
+  footer { color: var(--muted); font-size: 13px; margin-top: 36px; line-height: 1.6; }
+  footer p { margin: 0 0 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Premium Tracker</h1>
+  <p class="sub">Tokenized stocks can trade above or below the real share price. This page shows the gap, live, for seven big stocks.</p>
+  <div class="badges">
+    <span class="badge">Built on Solana</span>
+    <span class="badge">CoinGecko API</span>
+    <span class="badge">Long Tail Hackathon</span>
+  </div>
+  <div class="status" id="marketStatus">Checking the market...</div>
+  <div class="err" id="errorBox" style="display:none"></div>
+  <div id="stocks"><div class="loading">Loading live prices...</div></div>
+  <div class="btnrow">
+    <button id="refreshBtn">Refresh prices</button>
+    <span class="muted" id="updatedAt"></span>
+  </div>
+  <footer>
+    <p><b>How it works.</b> Premium = token price divided by real share price, minus one. A positive premium means the token costs more than the real share. A negative premium means it costs less. If you buy a token at a 2% premium, you pay 2% more than the share is worth.</p>
+    <p><b>Where the numbers come from.</b> The token price is the xStocks token on Solana, from GeckoTerminal. The real share price is from Yahoo Finance. The other token versions come from CoinGecko. When the stock market is closed, premiums are measured against the last close. The premium history line is indicative: the token price is live, the share price between the previous close and now is estimated.</p>
+    <p><b>About this page.</b> Built for the Long Tail hackathon (CoinGecko API on Solana). New work from Dec 1, 2026. Read only. No wallet, no trading, no real assets move here. Data sources: CoinGecko API, GeckoTerminal, Yahoo Finance.</p>
+  </footer>
+</div>
+<script>
+"use strict";
+
+// Seven stocks, v1 scope.
+var STOCKS = [
+  { ticker: "NVDA",  name: "Nvidia",    xstockId: "nvidia-xstock",    solana: "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh" },
+  { ticker: "TSLA",  name: "Tesla",     xstockId: "tesla-xstock",     solana: "XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB" },
+  { ticker: "AAPL",  name: "Apple",     xstockId: "apple-xstock",     solana: "XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp" },
+  { ticker: "MSFT",  name: "Microsoft", xstockId: "microsoft-xstock", solana: "XspzcW1PRtgf6Wj92HCiZdjzKCyFekVD8P5Ueh3dRMX" },
+  { ticker: "AMZN",  name: "Amazon",    xstockId: "amazon-xstock",    solana: "Xs3eBt7uRfJX8QUs4suhyU8p2M6DoUDrJyWBa8LLZsg" },
+  { ticker: "META",  name: "Meta",      xstockId: "meta-xstock",      solana: "Xsa62P5mvPszXL1krVUnU5ar38bBSVcWAB6fmPCo5Zu" },
+  { ticker: "GOOGL", name: "Alphabet",  xstockId: "alphabet-xstock",  solana: "XsCPL9dNWBMvFtTmwcCA5v3xWPSMEBCszbQdiLLq6aN" }
+];
+
+var FALLBACK_URL = "https://raw.githubusercontent.com/Farsyyde/long-tail-premium-tracker/main/data.json";
+var CG = "https://api.coingecko.com/api/v3";
+var GT = "https://api.geckoterminal.com/api/v2";
+
+function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+async function fetchJSON(url) {
+  var r = await fetch(url);
+  if (!r.ok) throw new Error("HTTP " + r.status + " for " + url);
+  return r.json();
+}
+
+// CoinGecko: per-issuer tokenized-stock prices and 24h change (one call).
+async function fetchCategory() {
+  var url = CG + "/coins/markets?vs_currency=usd&category=tokenized-stock&per_page=250&price_change_percentage=24h";
+  return fetchJSON(url);
+}
+
+// GeckoTerminal: the xStocks token price on Solana, one call per token.
+async function fetchSolanaPrice(address) {
+  var d = await fetchJSON(GT + "/networks/solana/tokens/" + address);
+  var a = d && d.data && d.data.attributes;
+  if (!a || a.price_usd == null) return null;
+  return parseFloat(a.price_usd);
+}
+
+// CoinGecko: token price history, last 24h (for the premium line).
+async function fetchTokenHistory(xstockId) {
+  var d = await fetchJSON(CG + "/coins/" + xstockId + "/market_chart?vs_currency=usd&days=1");
+  return (d.prices || []).map(function (p) { return { t: p[0], price: p[1] }; });
+}
+
+// Yahoo Finance chart, through a CORS proxy, with retries.
+// Yahoo does not allow browser CORS, so the proxy is required.
+async function fetchYahoo(ticker) {
+  var yahooUrl = "https://query1.finance.yahoo.com/v8/finance/chart/" + ticker + "?range=1d&interval=1d";
+  var proxyUrl = "https://api.allorigins.win/get?url=" + encodeURIComponent(yahooUrl);
+  var lastErr = null;
+  for (var attempt = 0; attempt < 4; attempt++) {
+    try {
+      var d = await fetchJSON(proxyUrl);
+      var inner = JSON.parse(d.contents);
+      var meta = inner.chart.result[0].meta;
+      if (meta && meta.regularMarketPrice != null) return meta;
+      throw new Error("No price in Yahoo response for " + ticker);
+    } catch (e) {
+      lastErr = e;
+      await sleep(900 * (attempt + 1));
+    }
+  }
+  throw lastErr || new Error("Yahoo fetch failed for " + ticker);
+}
+
+// Fallback data file, refreshed every 30 minutes by the repo's GitHub Action.
+async function fetchFallback() {
+  return fetchJSON(FALLBACK_URL);
+}
+
+function issuerOf(token) {
+  var id = (token.id || "").toLowerCase();
+  if (id.indexOf("xstock") !== -1) return { name: "xStocks", solana: true };
+  if (id.indexOf("ondo") !== -1) return { name: "Ondo", solana: false };
+  if (id.indexOf("bstock") !== -1) return { name: "bStocks", solana: false };
+  if (id.indexOf("coinbase") !== -1) return { name: "Coinbase", solana: false };
+  if (id.indexOf("robinhood") !== -1) return { name: "Robinhood", solana: false };
+  return { name: "Other", solana: false };
+}
+
+function underlyingOf(token) {
+  var n = (token.name || "").toLowerCase();
+  if (n.indexOf("nvidia") === 0) return "NVDA";
+  if (n.indexOf("tesla") === 0) return "TSLA";
+  if (n.indexOf("apple") === 0) return "AAPL";
+  if (n.indexOf("microsoft") === 0) return "MSFT";
+  if (n.indexOf("amazon") === 0) return "AMZN";
+  if (n.indexOf("meta") === 0) return "META";
+  if (n.indexOf("alphabet") === 0) return "GOOGL";
+  return null;
+}
+
+function fmtMoney(x) {
+  if (x == null || isNaN(x)) return "n/a";
+  return "$" + x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function fmtPct(x) {
+  if (x == null || isNaN(x)) return "n/a";
+  var s = (x >= 0 ? "+" : "") + x.toFixed(2) + "%";
+  return s;
+}
+
+function esc(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+// Share price at time t, from Yahoo meta. Before the open it is the previous
+// close, during the session it is interpolated, after the close it is the
+// current price. This is an estimate used only for the history line.
+function shareAt(meta, t) {
+  var prev = meta.chartPreviousClose;
+  var cur = meta.regularMarketPrice;
+  var reg = (meta.currentTradingPeriod || {}).regular || {};
+  if (prev == null || cur == null) return cur != null ? cur : prev;
+  if (!reg.start || !reg.end) return cur;
+  var ts = t / 1000;
+  if (ts <= reg.start) return prev;
+  if (ts >= reg.end) return cur;
+  var f = (ts - reg.start) / (reg.end - reg.start);
+  return prev + (cur - prev) * f;
+}
+
+function sparklineSVG(points, w, h) {
+  if (!points || points.length < 2) return "";
+  var xs = points.map(function (p) { return p[0]; });
+  var ys = points.map(function (p) { return p[1]; });
+  var minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs);
+  var minY = Math.min.apply(null, ys), maxY = Math.max.apply(null, ys);
+  if (maxY === minY) { minY -= 1; maxY += 1; }
+  if (maxX === minX) { maxX = minX + 1; }
+  var pad = 3;
+  var pts = points.map(function (p) {
+    var x = pad + ((p[0] - minX) / (maxX - minX)) * (w - pad * 2);
+    var y = h - pad - ((p[1] - minY) / (maxY - minY)) * (h - pad * 2);
+    return x.toFixed(1) + "," + y.toFixed(1);
+  }).join(" ");
+  var color = ys[ys.length - 1] >= ys[0] ? "#2e7d4f" : "#b42318";
+  return '<svg width="100%" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none" aria-hidden="true">' +
+    '<polyline points="' + pts + '" fill="none" stroke="' + color + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+}
+
+function marketOpenFromMeta(meta, nowMs) {
+  var reg = (meta.currentTradingPeriod || {}).regular || {};
+  if (!reg.start || !reg.end) return null;
+  var nowS = nowMs / 1000;
+  return nowS >= reg.start && nowS <= reg.end;
+}
+
+function marketOpenFromClock(nowMs) {
+  // Fallback: US market hours, Mon-Fri 9:30am to 4:00pm Eastern.
+  var d = new Date(nowMs);
+  var parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "numeric", hour12: false }).formatToParts(d);
+  var get = function (t) { var p = parts.find(function (x) { return x.type === t; }); return p ? p.value : ""; };
+  var wd = get("weekday");
+  if (wd === "Sat" || wd === "Sun") return false;
+  var mins = parseInt(get("hour"), 10) * 60 + parseInt(get("minute"), 10);
+  return mins >= 570 && mins < 960;
+}
+
+async function load() {
+  var btn = document.getElementById("refreshBtn");
+  var errBox = document.getElementById("errorBox");
+  var statusEl = document.getElementById("marketStatus");
+  var stocksEl = document.getElementById("stocks");
+  var updatedEl = document.getElementById("updatedAt");
+  btn.disabled = true;
+  errBox.style.display = "none";
+  errBox.textContent = "";
+  stocksEl.innerHTML = '<div class="loading">Loading live prices...</div>';
+  var errors = [];
+  var nowMs = Date.now();
+
+  // Reliable sources first: CoinGecko category, GeckoTerminal Solana prices,
+  // and token history. These are direct browser calls.
+  var catP = fetchCategory().catch(function (e) { errors.push("CoinGecko: " + e.message); return null; });
+  var solP = Promise.all(STOCKS.map(function (s) {
+    return fetchSolanaPrice(s.solana).catch(function () { return null; });
+  }));
+  var histP = Promise.all(STOCKS.map(function (s) {
+    return fetchTokenHistory(s.xstockId).catch(function () { return []; });
+  }));
+  // Share prices via the CORS proxy, with retries. Fall back to data.json.
+  var yahooP = Promise.all(STOCKS.map(function (s) {
+    return fetchYahoo(s.ticker).catch(function (e) { errors.push("Yahoo " + s.ticker + ": " + e.message); return null; });
+  }));
+
+  var results = await Promise.all([catP, solP, histP, yahooP]);
+  var category = results[0];
+  var solPrices = results[1];
+  var histories = results[2];
+  var yahooMetas = results[3];
+
+  // Fallback for any missing share price.
+  var missing = [];
+  yahooMetas.forEach(function (m, i) { if (!m) missing.push(STOCKS[i].ticker); });
+  var fallback = null;
+  if (missing.length > 0) {
+    try {
+      fallback = await fetchFallback();
+    } catch (e) {
+      errors.push("Fallback data: " + e.message);
+    }
+  }
+  if (fallback && fallback.stocks) {
+    yahooMetas = yahooMetas.map(function (m, i) {
+      if (m) return m;
+      var fb = fallback.stocks[STOCKS[i].ticker];
+      if (!fb || fb.share == null) return null;
+      return {
+        regularMarketPrice: fb.share,
+        chartPreviousClose: fb.sharePrevClose != null ? fb.sharePrevClose : fb.share,
+        currentTradingPeriod: { regular: { start: 0, end: 0 } },
+        _fromFallback: true
+      };
+    });
+  }
+
+  // Cross-issuer prices from the CoinGecko category list.
+  var byTicker = {};
+  STOCKS.forEach(function (s) { byTicker[s.ticker] = []; });
+  if (category) {
+    category.forEach(function (tok) {
+      var t = underlyingOf(tok);
+      if (!t || !byTicker[t] || tok.current_price == null) return;
+      var iss = issuerOf(tok);
+      byTicker[t].push({ issuer: iss.name, solana: iss.solana, price: tok.current_price, chg24: tok.price_change_percentage_24h_in_currency });
+    });
+  }
+
+  // Market status: prefer Yahoo meta, else the clock.
+  var open = null;
+  for (var i = 0; i < yahooMetas.length; i++) {
+    if (yahooMetas[i] && !yahooMetas[i]._fromFallback) {
+      open = marketOpenFromMeta(yahooMetas[i], nowMs);
+      if (open !== null) break;
+    }
+  }
+  if (open === null) open = marketOpenFromClock(nowMs);
+  statusEl.innerHTML = open
+    ? "<b>US stock market is OPEN.</b> Premiums below are live."
+    : "<b>US stock market is closed.</b> Premiums below are measured against the last close.";
+
+  // Render each stock.
+  var html = "";
+  var anyPremium = false;
+  STOCKS.forEach(function (s, i) {
+    var sol = solPrices[i];
+    var meta = yahooMetas[i];
+    var hist = histories[i] || [];
+    var issuers = (byTicker[s.ticker] || []).slice().sort(function (a, b) { return a.price - b.price; });
+    // Featured token price: Solana pool price first, else the xStocks token
+    // price from CoinGecko, else the aggregated RWA price is not available
+    // here so we show n/a.
+    var tokenPrice = sol;
+    var tokenChg24 = null;
+    var xstock = issuers.find(function (x) { return x.issuer === "xStocks"; });
+    if (xstock) tokenChg24 = xstock.chg24;
+    if (tokenPrice == null && xstock) tokenPrice = xstock.price;
+    var share = meta ? meta.regularMarketPrice : null;
+    var premium = (tokenPrice != null && share) ? (tokenPrice / share - 1) * 100 : null;
+    if (premium != null) anyPremium = true;
+    var premClass = premium == null ? "flat" : (premium > 0.05 ? "up" : (premium < -0.05 ? "down" : "flat"));
+    var premWord = premium == null ? "Premium unavailable right now."
+      : (premium > 0.05 ? fmtPct(premium) + " above the real share."
+      : (premium < -0.05 ? fmtPct(premium).replace("+", "") + " below the real share."
+      : "About even with the real share."));
+    // Premium history line from token history + estimated share price.
+    var spark = "";
+    if (hist.length > 10 && tokenPrice != null && share != null && meta) {
+      var pts = [];
+      var step = Math.max(1, Math.floor(hist.length / 28));
+      for (var k = 0; k < hist.length; k += step) {
+        var sp = meta._fromFallback ? share : shareAt(meta, hist[k].t);
+        if (sp) pts.push([hist[k].t, (hist[k].price / sp - 1) * 100]);
+      }
+      if (pts.length > 2) {
+        spark = '<div class="spark"><div class="label">Premium, last 24h</div>' + sparklineSVG(pts, 600, 48) + "</div>";
+      }
+    }
+    var issuerHtml = "";
+    if (issuers.length > 0) {
+      var cheapest = issuers[0].price;
+      var parts = issuers.map(function (x) {
+        var tag = x.issuer === "xStocks" ? ' <span class="sol-tag">Solana</span>' : "";
+        var cheap = (x.price === cheapest && issuers.length > 1) ? ' <span class="cheapest">cheapest</span>' : "";
+        return "<b>" + esc(x.issuer) + "</b> " + fmtMoney(x.price) + tag + cheap;
+      });
+      issuerHtml = '<div class="issuer">Same stock, other token versions: ' + parts.join(" &nbsp;|&nbsp; ") + "</div>";
+    }
+    var shareNote = meta && meta._fromFallback ? "from the last refresh" : (open ? "live" : "last close");
+    html += '<div class="card">' +
+      "<h2>" + esc(s.name) + ' <span>' + esc(s.ticker) + "</span></h2>" +
+      '<div class="premium ' + premClass + '">' + (premium == null ? "n/a" : fmtPct(premium)) + "</div>" +
+      '<div class="premium-word">' + esc(premWord) + "</div>" +
+      '<div class="row">' +
+        '<div class="stat"><div class="label">Solana token price</div><div class="value">' + fmtMoney(tokenPrice) + '</div><div class="note">xStocks on Solana</div></div>' +
+        '<div class="stat"><div class="label">Real share price</div><div class="value">' + fmtMoney(share) + '</div><div class="note">' + esc(shareNote) + "</div></div>" +
+        '<div class="stat"><div class="label">Token, 24h change</div><div class="value">' + fmtPct(tokenChg24) + "</div></div>" +
+      "</div>" +
+      spark + issuerHtml +
+      "</div>";
+  });
+  stocksEl.innerHTML = html || '<div class="loading">No data loaded. Try Refresh.</div>';
+
+  if (!anyPremium) {
+    errBox.textContent = "Live share prices did not load, so premiums are unavailable right now. Token prices above are live from CoinGecko. Try Refresh, or check back shortly.";
+    errBox.style.display = "block";
+  } else if (errors.length > 0) {
+    errBox.textContent = "Some data sources were slow: " + errors.slice(0, 3).join("; ") + ". The numbers shown are the best available.";
+    errBox.style.display = "block";
+  }
+  updatedEl.textContent = "Updated " + new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) + ".";
+  btn.disabled = false;
+}
+
+document.getElementById("refreshBtn").addEventListener("click", load);
+load();
+</script>
+</body>
+</html>
