@@ -198,6 +198,7 @@
       .premium .big.down { color: var(--down); }
       .premium .big.flat { color: var(--flat); }
       .premium .words { margin-top: 7px; font-size: 1rem; font-weight: 500; }
+      .premium .dollar-gap { margin-top: 7px; font-size: 1rem; font-weight: 500; }
       .premium .basis { margin-top: 2px; font-size: 0.85rem; color: var(--ink-3); }
 
       .prices {
@@ -649,8 +650,13 @@
             ? "Market closed, so this is measured against the last closing price."
             : (st.marketOpen === true ? "Market is open, measured against the live share price." : "Measured against the latest share price.");
           if (st.shareFromFallback) basis += " Share price is from the last refresh, not live.";
+          var gap = tp.price - st.share;
+          var gapHTML;
+          if (gap > 0.005) gapHTML = '<div class="dollar-gap">That\'s ' + fmtUSD(gap) + ' extra per share at this price</div>';
+          else if (gap < -0.005) gapHTML = '<div class="dollar-gap">That\'s ' + fmtUSD(Math.abs(gap)) + ' less per share at this price</div>';
+          else gapHTML = '<div class="dollar-gap">That\'s the same price per share</div>';
           premHTML =
-            '<div class="premium"><div class="big ' + dirClass(prem) + ' mono">' + fmtPct(prem) + '</div>' +
+            '<div class="premium"><div class="big ' + dirClass(prem) + ' mono">' + fmtPct(prem) + '</div>' + gapHTML +
             '<div class="words">' + premiumWords(prem, st.marketOpen) + '</div>' +
             '<div class="basis">' + basis + '</div></div>';
         } else {
