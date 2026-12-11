@@ -39,24 +39,24 @@ CoinGecko does the heavy lifting, which is the point of the hackathon:
 
 The real share price comes from the Yahoo Finance chart API (`GET /v8/finance/chart/{TICKER}`), which does not allow browser CORS, so the page reaches it through a CORS proxy with retries, and falls back to `data.json` (see below) when that fails.
 
-No API key is used anywhere. Nothing secret is in the client code.
+The page itself calls CoinGecko's public endpoints from the browser, so no key ever ships in client code. The `data.json` snapshot behind it is refreshed server-side every 30 minutes during US market hours using a CoinGecko Analyst API key (granted for the hackathon), which keeps the fallback numbers current without exposing the key. The key lives only in server-side configuration, never in this repo — see `.env.example` for the variable name.
 
 ## Files
 
 - `index.html`: the whole app, one self-contained file. Open it in a browser or serve it statically.
 - `fetch_data.py`: server-side snapshot script. Fetches CoinGecko, GeckoTerminal, and Yahoo directly (no CORS problem server-side) and writes `data.json`.
-- `data.json`: the latest snapshot, refreshed every 30 minutes by the GitHub Action. The page uses it only as a fallback when its live Yahoo fetch fails.
+- `data.json`: the latest snapshot, refreshed server-side every 30 minutes during US market hours with the keyed CoinGecko fetch described above. The page renders from it instantly, then upgrades each card live; it is also the fallback when a live fetch fails.
 - `prototype_share_feed.py`: the original prototype that proved the data layer (CoinGecko RWA markets + Yahoo Finance, no keys).
 
 ## Setup
 
-No build step, no dependencies, no keys.
+No build step, no dependencies. The page runs with no key at all; a CoinGecko API key is only needed for the optional keyed snapshot refresh.
 
 1. Clone the repo.
 2. Open `index.html` in a browser, or serve it: `python3 -m http.server` and open `http://localhost:8000`.
 3. To regenerate the fallback snapshot: `python3 fetch_data.py` (writes `data.json`).
 
-To refresh the snapshot on a schedule, add the workflow in `.github/workflows/refresh-data.yml` (kept in the project folder) through the GitHub web UI, which runs `fetch_data.py` every 30 minutes and commits `data.json` when it changes. It is not pushed with the repo because the push token does not have the workflow scope.
+The live deployment's snapshot is refreshed on a 30-minute schedule during market hours by a server-side job using the CoinGecko Analyst key; each refresh commits the updated `data.json` to this repo, so the commit history doubles as a freshness log.
 
 ## Why this is my own thing
 
