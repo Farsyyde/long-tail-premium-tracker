@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="data:," />
-    <title>Premium Tracker</title>
+    <title>Premium Tracker — token vs real share price</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.25rem; }
 
@@ -269,9 +269,9 @@
         <h1>Is the token pricier than the real stock?</h1>
         <p>
           Tokenized stocks trade around the clock, even when the stock market is shut.
-          Sometimes the token costs more than the share it stands for, sometimes less.
-          That gap is the <strong>premium</strong>, and this page shows it live for seven
-          big stocks, led by the <strong>xStocks token on Solana</strong>.
+          Sometimes the token costs more than the real share, sometimes less.
+          That gap is the <strong>premium</strong> — and it is real money. This page shows
+          it live for seven big stocks, led by the <strong>xStocks token on Solana</strong>.
         </p>
       </section>
 
@@ -288,7 +288,7 @@
         </div>
         <div>
           <span class="n">02</span>
-          <p><strong>Tokens trade 24/7.</strong> When the stock market is closed, the gap is measured against the last closing price and labeled that way.</p>
+          <p><strong>Tokens trade 24/7.</strong> When the market is closed, the gap is measured against the last closing price — so a weekend gap usually means news since Friday, not a bargain.</p>
         </div>
         <div>
           <span class="n">03</span>
@@ -641,7 +641,7 @@
 
         var chgHTML = "";
         if (st.chg24 != null) {
-          chgHTML = '<span class="chg ' + dirClass(st.chg24) + ' mono">' + fmtPct(st.chg24) + '<small>token, 24h</small></span>';
+          chgHTML = '<span class="chg ' + dirClass(st.chg24) + ' mono">' + fmtPct(st.chg24) + '<small>token · last 24h</small></span>';
         }
 
         var premHTML;
