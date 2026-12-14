@@ -522,29 +522,41 @@
         });
       }
 
+      // Last-resort snapshot baked into the page (Dec 14, 4:40pm AST
+      // refresh). If every external fetch is blocked, cards still show
+      // real, honestly-labelled snapshot prices instead of errors.
+      var BAKED_SNAPSHOT = {"generated_at":"2026-12-14T20:40:02Z","stocks":{"NVDA":{"tokenSolana":125.3813526852,"token":125.29,"tokenChg24":-2.1959,"share":125.12,"sharePrevClose":127.53,"premium":0.2088816218030587},"TSLA":{"tokenSolana":364.8341775167,"token":364.76,"tokenChg24":3.2179,"share":364.78,"sharePrevClose":349.17,"premium":0.014852107215301835},"AAPL":{"tokenSolana":333.4671437478,"token":331.7,"tokenChg24":-2.70999,"share":331.545,"sharePrevClose":338.65,"premium":0.5797535018775557},"MSFT":{"tokenSolana":431.2574364123,"token":429.16,"tokenChg24":-2.98967,"share":428.655,"sharePrevClose":439.91,"premium":0.6071167750988593},"AMZN":{"tokenSolana":253.4796517756,"token":253.71,"tokenChg24":-0.19943,"share":253.84,"sharePrevClose":252.39,"premium":-0.14195880255279958},"META":{"tokenSolana":661.9729214263,"token":663.96,"tokenChg24":-4.18131,"share":661.28,"sharePrevClose":686.815,"premium":0.10478487574099304},"GOOGL":{"tokenSolana":267.9856358451,"token":267.77,"tokenChg24":-1.28617,"share":267.665,"sharePrevClose":268.85,"premium":0.11978997818167247}},"market_open":true};
+
+      function applySnapshot(j, trustMarketOpen) {
+        if (j.generated_at) {
+          var d = new Date(j.generated_at);
+          if (!isNaN(d.getTime())) snapshotAt = d;
+        }
+        var stocks = j.stocks || {};
+        STOCKS.forEach(function (s) {
+          var st = state[s.ticker];
+          var f = stocks[s.ticker];
+          if (!f) return;
+          if (st.share == null && f.share != null) {
+            st.share = f.share;
+            st.sharePrevClose = f.sharePrevClose != null ? f.sharePrevClose : null;
+            st.shareFromFallback = true;
+            if (trustMarketOpen && typeof j.market_open === "boolean" && st.marketOpen == null) st.marketOpen = j.market_open;
+          }
+          if (st.solPrice == null && f.tokenSolana != null) { st.solPrice = f.tokenSolana; st.solFromSnap = true; }
+          if (st.cgXstockPrice == null && f.token != null) { st.cgXstockPrice = f.token; st.cgFromSnap = true; }
+          if (st.chg24 == null && f.tokenChg24 != null) st.chg24 = f.tokenChg24;
+        });
+      }
+
       function loadSnapshot() {
-        return fetchJSON("https://raw.githubusercontent.com/Farsyyde/long-tail-premium-tracker/main/data.json", 10000)
-          .then(function (j) {
-            if (j.generated_at) {
-              var d = new Date(j.generated_at);
-              if (!isNaN(d.getTime())) snapshotAt = d;
-            }
-            var stocks = j.stocks || {};
-            STOCKS.forEach(function (s) {
-              var st = state[s.ticker];
-              var f = stocks[s.ticker];
-              if (!f) return;
-              if (st.share == null && f.share != null) {
-                st.share = f.share;
-                st.sharePrevClose = f.sharePrevClose != null ? f.sharePrevClose : null;
-                st.shareFromFallback = true;
-                if (typeof j.market_open === "boolean" && st.marketOpen == null) st.marketOpen = j.market_open;
-              }
-              if (st.solPrice == null && f.tokenSolana != null) { st.solPrice = f.tokenSolana; st.solFromSnap = true; }
-              if (st.cgXstockPrice == null && f.token != null) { st.cgXstockPrice = f.token; st.cgFromSnap = true; }
-              if (st.chg24 == null && f.tokenChg24 != null) st.chg24 = f.tokenChg24;
-            });
-          });
+        return fetchJSON("https://raw.githubusercontent.com/Farsyyde/long-tail-premium-tracker/main/data.json", 8000)
+          .then(function (j) { applySnapshot(j, true); })
+          .catch(function () {
+            return fetchJSON("https://cdn.jsdelivr.net/gh/Farsyyde/long-tail-premium-tracker@main/data.json", 6000)
+              .then(function (j) { applySnapshot(j, true); });
+          })
+          .catch(function () { applySnapshot(BAKED_SNAPSHOT, false); });
       }
 
       function loadShares() {
@@ -848,6 +860,10 @@
           updateMarketPill();
           if (anyData()) {
             stampUpdated();
+            var marketKnown = STOCKS.some(function (s) { return state[s.ticker].marketOpen != null; });
+            if (!marketKnown) {
+              document.getElementById("market-text").textContent = "Snapshot prices from the last refresh";
+            }
           } else {
             document.getElementById("market-text").textContent = "Market status unavailable right now";
           }
