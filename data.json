@@ -1,61 +1,61 @@
 {
-  "generated_at": "2026-12-17T20:40:18Z",
+  "generated_at": "2026-12-18T14:40:08Z",
   "stocks": {
     "NVDA": {
-      "tokenSolana": 138.485493852,
-      "token": 137.98,
-      "tokenChg24": 11.46306,
-      "share": 137.945,
-      "sharePrevClose": 123.28,
-      "premium": 0.3918183710899248
+      "tokenSolana": 136.4955950161,
+      "token": 136.79,
+      "tokenChg24": 2.30634,
+      "share": 136.04,
+      "sharePrevClose": 137.77,
+      "premium": 0.33489783600411105
     },
     "TSLA": {
-      "tokenSolana": 375.6249036615,
-      "token": 375.74,
-      "tokenChg24": 2.68124,
-      "share": 375.92,
-      "sharePrevClose": 363.56,
-      "premium": -0.07849977082889925
+      "tokenSolana": 381.2282011063,
+      "token": 379.71,
+      "tokenChg24": 1.3391,
+      "share": 382.105,
+      "sharePrevClose": 376.03,
+      "premium": -0.22946543324479096
     },
     "AAPL": {
-      "tokenSolana": 329.4988353885,
-      "token": 329.25,
-      "tokenChg24": 0.73611,
-      "share": 328.202,
-      "sharePrevClose": 326.57,
-      "premium": 0.39513329854785617
+      "tokenSolana": 329.593597776,
+      "token": 329.31,
+      "tokenChg24": 0.96253,
+      "share": 326.9,
+      "sharePrevClose": 328.73,
+      "premium": 0.8239821890486443
     },
     "MSFT": {
-      "tokenSolana": 443.6528817039,
-      "token": 440.13,
-      "tokenChg24": 3.69894,
-      "share": 439.135,
-      "sharePrevClose": 422.29,
-      "premium": 1.0288138508431244
+      "tokenSolana": 447.4970064809,
+      "token": 444.63,
+      "tokenChg24": 2.3144,
+      "share": 444.05,
+      "sharePrevClose": 439.2,
+      "premium": 0.7762653937394282
     },
     "AMZN": {
-      "tokenSolana": 259.5402969674,
-      "token": 259.33,
-      "tokenChg24": 3.8978,
-      "share": 259.582,
-      "sharePrevClose": 250.29,
-      "premium": -0.016065456233471664
+      "tokenSolana": 260.5843619056,
+      "token": 260.21,
+      "tokenChg24": 2.03805,
+      "share": 259.8,
+      "sharePrevClose": 259.43,
+      "premium": 0.30190989438030336
     },
     "META": {
-      "tokenSolana": 707.3140249948,
-      "token": 704.54,
-      "tokenChg24": 3.67242,
-      "share": 703.6,
-      "sharePrevClose": 677.91,
-      "premium": 0.5278602891984008
+      "tokenSolana": 710.5191438552,
+      "token": 709.42,
+      "tokenChg24": 2.49225,
+      "share": 710.605,
+      "sharePrevClose": 703.8,
+      "premium": -0.012082119433443061
     },
     "GOOGL": {
-      "tokenSolana": 280.8066412144,
-      "token": 280.02,
-      "tokenChg24": 5.15314,
-      "share": 279.36,
-      "sharePrevClose": 266.0,
-      "premium": 0.5178412136311428
+      "tokenSolana": 277.9860782436,
+      "token": 277.12,
+      "tokenChg24": 1.65591,
+      "share": 276.86,
+      "sharePrevClose": 279.92,
+      "premium": 0.4067320102578931
     }
   },
   "market_open": true
